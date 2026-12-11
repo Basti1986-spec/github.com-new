@@ -1,0 +1,65 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+//@version=6
+strategy("XAG Trend Consensus – Strategie [Silber · Binance]", shorttitle = "XAG-TC Strat", overlay = true,
+         initial_capital = 1000, currency = currency.USDT,
+         default_qty_type = strategy.percent_of_equity, default_qty_value = 100,
+         commission_type = strategy.commission.percent, commission_value = 0.05,
+         slippage = 2, pyramiding = 0, process_orders_on_close = false, calc_on_every_tick = false)
+
+// Identische Logik wie der Indikator "XAG Trend Consensus" – nur zum Backtesten im Strategietester.
+// Empfohlen: BINANCE:XAGUSDT.P, Zeitrahmen 4h. Gebühr 0.05 % (Taker) + 2 Ticks Slippage pro Seite.
+// Funding wird von TradingView NICHT berücksichtigt (bei Silber zahlten Longs im Schnitt, Shorts erhielten).
+
+entryTh  = input.float(50.0, "Einstieg ab Konsens (%)", minval = 10, maxval = 100, step = 5)
+volThr   = input.float(0.9, "Volatilitäts-Filter ATR14/ATR100 >", minval = 0.0, maxval = 2.0, step = 0.05)
+stopMult = input.float(3.5, "Notfall-Stop (× ATR14)", minval = 1.0, maxval = 10.0, step = 0.5)
+useLong  = input.bool(true, "Long-Trades")
+useShort = input.bool(true, "Short-Trades")
+
+[st1, d1]   = ta.supertrend(3.5, 10)
+[st2, d2]   = ta.supertrend(4.0, 10)
+[st3, d3]   = ta.supertrend(4.5, 10)
+[st4, d4]   = ta.supertrend(5.0, 10)
+[st5, d5]   = ta.supertrend(3.5, 14)
+[st6, d6]   = ta.supertrend(4.0, 14)
+[st7, d7]   = ta.supertrend(4.5, 14)
+[st8, d8]   = ta.supertrend(5.0, 14)
+[st9, d9]   = ta.supertrend(3.5, 20)
+[st10, d10] = ta.supertrend(4.0, 20)
+[st11, d11] = ta.supertrend(4.5, 20)
+[st12, d12] = ta.supertrend(5.0, 20)
+float score = -(d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8 + d9 + d10 + d11 + d12) / 12.0 * 100.0
+
+float atr14 = ta.atr(14)
+bool  volOK = atr14 / ta.atr(100) > volThr
+bool  goLong  = ta.crossover(score, entryTh) and volOK
+bool  goShort = ta.crossunder(score, -entryTh) and volOK
+
+var float stopDist = na
+
+// Ausstieg: Konsens kreuzt 0 (Mehrheit dreht)
+if strategy.position_size > 0 and score <= 0
+    strategy.close("L", comment = "Exit L")
+if strategy.position_size < 0 and score >= 0
+    strategy.close("S", comment = "Exit S")
+
+// Einstieg (dreht automatisch eine Gegenposition)
+if goLong and useLong
+    stopDist := stopMult * atr14
+    strategy.entry("L", strategy.long)
+    strategy.exit("SL-L", from_entry = "L", stop = close - stopDist)
+if goShort and useShort
+    stopDist := stopMult * atr14
+    strategy.entry("S", strategy.short)
+    strategy.exit("SL-S", from_entry = "S", stop = close + stopDist)
+
+// Stop nach dem Fill an den echten Einstiegspreis anpassen
+if strategy.position_size > 0 and not goLong
+    strategy.exit("SL-L", from_entry = "L", stop = strategy.position_avg_price - stopDist)
+if strategy.position_size < 0 and not goShort
+    strategy.exit("SL-S", from_entry = "S", stop = strategy.position_avg_price + stopDist)
+
+color tc = score >= 0 ? color.from_gradient(score, 0, 100, #8A93A6, #00E6A8) : color.from_gradient(score, -100, 0, #FF4D6D, #8A93A6)
+barcolor(tc)
+plot(strategy.position_size != 0 ? (strategy.position_size > 0 ? strategy.position_avg_price - stopDist : strategy.position_avg_price + stopDist) : na,
+     "Notfall-Stop", color = color.orange, style = plot.style_linebr)

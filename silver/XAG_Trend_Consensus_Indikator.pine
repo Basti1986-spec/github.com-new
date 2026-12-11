@@ -1,0 +1,199 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+//@version=6
+indicator("XAG Trend Consensus [Silber · Binance]", shorttitle = "XAG-TC", overlay = true, max_labels_count = 500)
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  XAG TREND CONSENSUS – Silber-Trendfolge-Indikator für BINANCE:XAGUSDT.P (4h)
+//
+//  Konzept (backgetestet auf Binance-Daten, siehe README):
+//   1) 12 Supertrends (ATR 10/14/20 × Faktor 3.5/4/4.5/5) bilden einen
+//      Trend-KONSENS von -100 % bis +100 %. Kein einzelner "Glücks-Parameter".
+//   2) Einstieg erst, wenn der Konsens ±50 % kreuzt UND Volatilität expandiert
+//      (ATR14 / ATR100 > 0.9) – filtert Seitwärtsphasen.
+//   3) Ausstieg, wenn der Konsens 0 kreuzt (Mehrheit dreht) oder beim
+//      Notfall-Stop von 3.5 × ATR.
+//  Signale werden nur auf GESCHLOSSENEN Kerzen bestätigt → kein Repainting.
+// ════════════════════════════════════════════════════════════════════════════════
+
+// ───────── Inputs ─────────
+grpS = "Strategie (getestete Standardwerte)"
+entryTh   = input.float(50.0, "Einstieg ab Konsens (%)", minval = 10, maxval = 100, step = 5, group = grpS)
+volThr    = input.float(0.9, "Volatilitäts-Filter ATR14/ATR100 >", minval = 0.0, maxval = 2.0, step = 0.05, group = grpS)
+stopMult  = input.float(3.5, "Notfall-Stop (× ATR14)", minval = 1.0, maxval = 10.0, step = 0.5, group = grpS)
+useLong   = input.bool(true, "Long-Signale", group = grpS, inline = "dir")
+useShort  = input.bool(true, "Short-Signale", group = grpS, inline = "dir")
+
+grpR = "Risiko-Management"
+account   = input.float(1000.0, "Kontogröße (USDT)", minval = 1, group = grpR)
+riskPct   = input.float(1.0, "Risiko pro Trade (% vom Konto)", minval = 0.1, maxval = 10, step = 0.1, group = grpR)
+maxLev    = input.float(3.0, "Max. Hebel", minval = 1, maxval = 20, step = 0.5, group = grpR)
+
+grpV = "Darstellung"
+showRibbon = input.bool(true, "Konsens-Band", group = grpV)
+showBars   = input.bool(true, "Kerzen einfärben", group = grpV)
+showLabels = input.bool(true, "Signal-Labels", group = grpV)
+showLevels = input.bool(true, "Entry- & Stop-Linien", group = grpV)
+showDash   = input.bool(true, "Dashboard", group = grpV)
+dashPos    = input.string("Oben rechts", "Dashboard-Position", options = ["Oben rechts", "Unten rechts", "Oben links", "Unten links"], group = grpV)
+colUp      = input.color(#00E6A8, "Bullisch", group = grpV, inline = "c")
+colDn      = input.color(#FF4D6D, "Bärisch", group = grpV, inline = "c")
+colNeu     = input.color(#8A93A6, "Neutral", group = grpV, inline = "c")
+
+// ───────── 12 Supertrends → Konsens ─────────
+[st1, d1]   = ta.supertrend(3.5, 10)
+[st2, d2]   = ta.supertrend(4.0, 10)
+[st3, d3]   = ta.supertrend(4.5, 10)
+[st4, d4]   = ta.supertrend(5.0, 10)
+[st5, d5]   = ta.supertrend(3.5, 14)
+[st6, d6]   = ta.supertrend(4.0, 14)
+[st7, d7]   = ta.supertrend(4.5, 14)
+[st8, d8]   = ta.supertrend(5.0, 14)
+[st9, d9]   = ta.supertrend(3.5, 20)
+[st10, d10] = ta.supertrend(4.0, 20)
+[st11, d11] = ta.supertrend(4.5, 20)
+[st12, d12] = ta.supertrend(5.0, 20)
+
+// ta.supertrend: direction -1 = Aufwärtstrend, +1 = Abwärtstrend
+float score = -(d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8 + d9 + d10 + d11 + d12) / 12.0 * 100.0
+
+// Konsens-Band: Mittelwert der Supertrend-Linien, die auf der Mehrheitsseite liegen
+bool majUp = score >= 0
+f_in(float dir) => (majUp ? dir < 0 : dir > 0) ? 1.0 : 0.0
+float cntL = f_in(d1) + f_in(d2) + f_in(d3) + f_in(d4) + f_in(d5) + f_in(d6) + f_in(d7) + f_in(d8) + f_in(d9) + f_in(d10) + f_in(d11) + f_in(d12)
+float sumL = f_in(d1) * st1 + f_in(d2) * st2 + f_in(d3) * st3 + f_in(d4) * st4 + f_in(d5) * st5 + f_in(d6) * st6 +
+             f_in(d7) * st7 + f_in(d8) * st8 + f_in(d9) * st9 + f_in(d10) * st10 + f_in(d11) * st11 + f_in(d12) * st12
+float trail = cntL > 0 ? sumL / cntL : na
+
+// ───────── Volatilitäts-Regime ─────────
+float atr14  = ta.atr(14)
+float atr100 = ta.atr(100)
+float volRatio = atr14 / atr100
+bool  volOK  = volRatio > volThr
+
+// ───────── Signale (nur bestätigte Kerzen) ─────────
+float th = entryTh
+bool rawLong  = ta.crossover(score, th)   and volOK
+bool rawShort = ta.crossunder(score, -th) and volOK
+
+var int   pos      = 0      //  1 = long, -1 = short, 0 = flat
+var float entryPx  = na
+var float stopPx   = na
+var int   entryBar = na
+
+bool sigLong  = false
+bool sigShort = false
+bool exitLong = false
+bool exitShort = false
+bool stopHit  = false
+
+if barstate.isconfirmed
+    // 1) Notfall-Stop (intrabar)
+    if pos == 1 and low <= stopPx
+        exitLong := true
+        stopHit := true
+        pos := 0
+    else if pos == -1 and high >= stopPx
+        exitShort := true
+        stopHit := true
+        pos := 0
+    // 2) Konsens-Ausstieg (Mehrheit dreht) bzw. Gegensignal
+    if pos == 1 and (score <= 0 or rawShort)
+        exitLong := true
+        pos := 0
+    else if pos == -1 and (score >= 0 or rawLong)
+        exitShort := true
+        pos := 0
+    // 3) Neue Einstiege
+    if pos == 0
+        if rawLong and useLong
+            sigLong := true
+            pos := 1
+            entryPx := close
+            stopPx := close - stopMult * atr14
+            entryBar := bar_index
+        else if rawShort and useShort
+            sigShort := true
+            pos := -1
+            entryPx := close
+            stopPx := close + stopMult * atr14
+            entryBar := bar_index
+
+// ───────── Visuals ─────────
+color trendCol = score >= 0 ? color.from_gradient(score, 0, 100, colNeu, colUp) : color.from_gradient(score, -100, 0, colDn, colNeu)
+
+pTrail = plot(showRibbon ? trail : na, "Konsens-Band", color = trendCol, linewidth = 2, style = plot.style_linebr)
+pMid   = plot(showRibbon ? hl2 : na, "Mitte", display = display.none)
+fill(pMid, pTrail, color = showRibbon ? color.new(trendCol, 82) : na, title = "Konsens-Füllung")
+
+color barCol = pos == 1 ? colUp : pos == -1 ? colDn : color.new(colNeu, 30)
+barcolor(showBars ? barCol : na, title = "Kerzenfarbe")
+
+plot(showLevels and pos != 0 ? entryPx : na, "Entry", color = color.new(color.white, 40), style = plot.style_linebr, linewidth = 1)
+plot(showLevels and pos != 0 ? stopPx  : na, "Notfall-Stop", color = color.new(color.orange, 0), style = plot.style_linebr, linewidth = 1)
+
+if showLabels and sigLong
+    label.new(bar_index, low, "LONG\n" + str.tostring(close, format.mintick), style = label.style_label_up,
+              color = colUp, textcolor = color.black, size = size.small, yloc = yloc.belowbar)
+if showLabels and sigShort
+    label.new(bar_index, high, "SHORT\n" + str.tostring(close, format.mintick), style = label.style_label_down,
+              color = colDn, textcolor = color.white, size = size.small, yloc = yloc.abovebar)
+if showLabels and (exitLong or exitShort)
+    label.new(bar_index, exitLong ? high : low, stopHit ? "STOP" : "EXIT",
+              style = exitLong ? label.style_label_down : label.style_label_up,
+              yloc = exitLong ? yloc.abovebar : yloc.belowbar,
+              color = color.new(colNeu, 10), textcolor = color.white, size = size.tiny)
+
+// ───────── Positionsgröße ─────────
+float stopDist   = stopMult * atr14
+float riskUsd    = account * riskPct / 100.0
+float qtyRisk    = riskUsd / stopDist                    // Silber-Unzen (Kontrakte)
+float qtyLevCap  = account * maxLev / close
+float qty        = math.min(qtyRisk, qtyLevCap)
+float notional   = qty * close
+float levNeeded  = notional / account
+
+// ───────── Dashboard ─────────
+f_pos(s) => s == "Oben rechts" ? position.top_right : s == "Unten rechts" ? position.bottom_right : s == "Oben links" ? position.top_left : position.bottom_left
+var table dash = table.new(f_pos(dashPos), 2, 11, bgcolor = color.new(#0B0F17, 8), border_color = color.new(#2A3142, 0), border_width = 1, frame_color = color.new(#2A3142, 0), frame_width = 1)
+
+f_row(int r, string k, string v, color vc) =>
+    table.cell(dash, 0, r, k, text_color = color.new(color.white, 35), text_size = size.small, text_halign = text.align_left)
+    table.cell(dash, 1, r, v, text_color = vc, text_size = size.small, text_halign = text.align_right)
+
+f_bar(float s) =>
+    int n = int(math.round(math.abs(s) / 10))
+    string b = ""
+    for i = 1 to 10
+        b += i <= n ? "■" : "□"
+    b
+
+if showDash and barstate.islast
+    bool isXag = str.contains(syminfo.ticker, "XAG")
+    bool is4h  = timeframe.period == "240"
+    table.cell(dash, 0, 0, "XAG TREND CONSENSUS", text_color = color.white, text_size = size.normal, bgcolor = color.new(#1B2333, 0))
+    table.cell(dash, 1, 0, isXag and is4h ? "● AKTIV" : "⚠ 4h · XAGUSDT.P", text_color = isXag and is4h ? colUp : color.orange, text_size = size.small, bgcolor = color.new(#1B2333, 0))
+    f_row(1, "Trend-Konsens", str.tostring(score, "+#;-#;0") + "%  " + f_bar(score), trendCol)
+    f_row(2, "Trend-Status", score >= th ? "STARK BULLISCH" : score > 0 ? "bullisch" : score <= -th ? "STARK BÄRISCH" : score < 0 ? "bärisch" : "neutral", trendCol)
+    f_row(3, "Volatilität", str.tostring(volRatio, "#.00") + (volOK ? "  expandiert ✓" : "  ruhig ✗"), volOK ? colUp : colNeu)
+    f_row(4, "Position", pos == 1 ? "LONG" : pos == -1 ? "SHORT" : "FLAT – warten", pos == 1 ? colUp : pos == -1 ? colDn : colNeu)
+    f_row(5, "Entry", pos != 0 ? str.tostring(entryPx, format.mintick) : "–", color.white)
+    f_row(6, "Notfall-Stop", pos != 0 ? str.tostring(stopPx, format.mintick) : str.tostring(stopDist, format.mintick) + " Abstand", color.orange)
+    float upnl = pos != 0 ? pos * (close / entryPx - 1) * 100 : na
+    f_row(7, "Offener P/L", pos != 0 ? str.tostring(upnl, "+0.00;-0.00") + "%" : "–", na(upnl) ? colNeu : upnl >= 0 ? colUp : colDn)
+    f_row(8, "Größe @ " + str.tostring(riskPct, "#.#") + "% Risiko", str.tostring(qty, "#.##") + " XAG  (" + str.tostring(notional, "#,###") + " USDT)", color.white)
+    f_row(9, "Benötigter Hebel", str.tostring(levNeeded, "#.##") + "x" + (qtyRisk > qtyLevCap ? "  (gekappt)" : ""), levNeeded > maxLev * 0.99 ? color.orange : color.white)
+    f_row(10, "Ausstieg", pos == 1 ? "Konsens ≤ 0% oder Stop" : pos == -1 ? "Konsens ≥ 0% oder Stop" : "Einstieg bei ±" + str.tostring(th, "#") + "% + Vol ✓", colNeu)
+
+// ───────── Alarme ─────────
+alertcondition(sigLong,   "XAG LONG",       "XAG Trend Consensus: LONG-Signal auf {{ticker}} @ {{close}}")
+alertcondition(sigShort,  "XAG SHORT",      "XAG Trend Consensus: SHORT-Signal auf {{ticker}} @ {{close}}")
+alertcondition(exitLong,  "XAG EXIT LONG",  "XAG Trend Consensus: LONG schließen auf {{ticker}} @ {{close}}")
+alertcondition(exitShort, "XAG EXIT SHORT", "XAG Trend Consensus: SHORT schließen auf {{ticker}} @ {{close}}")
+alertcondition(sigLong or sigShort or exitLong or exitShort, "XAG Alle Signale", "XAG Trend Consensus: neues Signal auf {{ticker}} @ {{close}}")
+
+if sigLong
+    alert('{"symbol":"' + syminfo.ticker + '","action":"buy","price":' + str.tostring(close) + ',"stop":' + str.tostring(stopPx) + ',"qty":' + str.tostring(qty, "#.###") + '}', alert.freq_once_per_bar_close)
+if sigShort
+    alert('{"symbol":"' + syminfo.ticker + '","action":"sell","price":' + str.tostring(close) + ',"stop":' + str.tostring(stopPx) + ',"qty":' + str.tostring(qty, "#.###") + '}', alert.freq_once_per_bar_close)
+if exitLong or exitShort
+    alert('{"symbol":"' + syminfo.ticker + '","action":"close","side":"' + (exitLong ? "long" : "short") + '","price":' + str.tostring(close) + '}', alert.freq_once_per_bar_close)
