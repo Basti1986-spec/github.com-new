@@ -4,10 +4,13 @@ strategy("XAG Trend Consensus – Strategie [Silber · Binance]", shorttitle = "
          initial_capital = 1000, currency = currency.USDT,
          default_qty_type = strategy.percent_of_equity, default_qty_value = 100,
          commission_type = strategy.commission.percent, commission_value = 0.05,
-         slippage = 2, pyramiding = 0, process_orders_on_close = false, calc_on_every_tick = false)
+         slippage = 2, pyramiding = 0, process_orders_on_close = false, calc_on_every_tick = false,
+         margin_long = 20, margin_short = 20)
 
 // Identische Logik wie der Indikator "XAG Trend Consensus" – nur zum Backtesten im Strategietester.
 // Empfohlen: BINANCE:XAGUSDT.P, Zeitrahmen 4h. Gebühr 0.05 % (Taker) + 2 Ticks Slippage pro Seite.
+// Margin 20 % (= bis 5x Hebel erlaubt, wie bei Binance-Futures): verhindert falsche "Margin Calls" im Tester.
+// Die Position selbst bleibt 1x (100 % des Kontos).
 // Funding wird von TradingView NICHT berücksichtigt (bei Silber zahlten Longs im Schnitt, Shorts erhielten).
 
 entryTh  = input.float(50.0, "Einstieg ab Konsens (%)", minval = 10, maxval = 100, step = 5)
