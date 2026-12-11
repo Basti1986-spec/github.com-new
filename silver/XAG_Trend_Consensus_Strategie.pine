@@ -19,6 +19,12 @@ stopMult = input.float(3.5, "Notfall-Stop (× ATR14)", minval = 1.0, maxval = 10
 useLong  = input.bool(true, "Long-Trades")
 useShort = input.bool(true, "Short-Trades")
 
+grpT = "Testzeitraum"
+startT = input.time(timestamp("2026-01-01T00:00:00"), "Start", group = grpT, tooltip = "Erst ab diesem Datum werden Trades eröffnet.")
+useEnd = input.bool(false, "Enddatum verwenden", group = grpT, inline = "end")
+endT   = input.time(timestamp("2026-12-31T23:59:59"), "Ende", group = grpT, inline = "end", tooltip = "Ab diesem Datum werden keine Trades mehr eröffnet und offene Positionen geschlossen.")
+bool inWindow = time >= startT and (not useEnd or time <= endT)
+
 [st1, d1]   = ta.supertrend(3.5, 10)
 [st2, d2]   = ta.supertrend(4.0, 10)
 [st3, d3]   = ta.supertrend(4.5, 10)
@@ -47,14 +53,18 @@ if strategy.position_size < 0 and score >= 0
     strategy.close("S", comment = "Exit S")
 
 // Einstieg (dreht automatisch eine Gegenposition)
-if goLong and useLong
+if goLong and useLong and inWindow
     stopDist := stopMult * atr14
     strategy.entry("L", strategy.long)
     strategy.exit("SL-L", from_entry = "L", stop = close - stopDist)
-if goShort and useShort
+if goShort and useShort and inWindow
     stopDist := stopMult * atr14
     strategy.entry("S", strategy.short)
     strategy.exit("SL-S", from_entry = "S", stop = close + stopDist)
+
+// Testzeitraum vorbei: alles schließen
+if not inWindow and strategy.position_size != 0
+    strategy.close_all(comment = "Ende Testzeitraum")
 
 // Stop nach dem Fill an den echten Einstiegspreis anpassen
 if strategy.position_size > 0 and not goLong
@@ -64,5 +74,6 @@ if strategy.position_size < 0 and not goShort
 
 color tc = score >= 0 ? color.from_gradient(score, 0, 100, #8A93A6, #00E6A8) : color.from_gradient(score, -100, 0, #FF4D6D, #8A93A6)
 barcolor(tc)
+bgcolor(inWindow ? na : color.new(color.gray, 88), title = "Außerhalb Testzeitraum")
 plot(strategy.position_size != 0 ? (strategy.position_size > 0 ? strategy.position_avg_price - stopDist : strategy.position_avg_price + stopDist) : na,
      "Notfall-Stop", color = color.orange, style = plot.style_linebr)
