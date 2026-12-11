@@ -10,7 +10,7 @@ Ein Trendfolge-Indikator **nur für Silber** (`BINANCE:XAGUSDT.P`, Perpetual-Fut
 
 ## Einrichtung in TradingView
 
-1. Chart öffnen: **`BINANCE:XAGUSDT.P`**, Zeitrahmen **4 Stunden**. (Das Dashboard warnt, wenn Symbol oder Zeitrahmen nicht passen.)
+1. Chart öffnen: **`BINANCE:XAGUSDT.P`**, Zeitrahmen **4 Stunden** – oder kleiner, z. B. **15 Minuten**. Die Signale werden immer aus 4h berechnet (Einstellung „Signal-Zeiteinheit“), ohne Repainting. Auf dem 15m-Chart siehst du dieselben Trades, nur feiner aufgelöst.
 2. Pine-Editor → Inhalt von `XAG_Trend_Consensus_Indikator.pine` einfügen → *Zum Chart hinzufügen*.
 3. In den Einstellungen unter *Risiko-Management* deine Kontogröße und dein Risiko pro Trade eintragen (Standard: 1 %).
 4. Alarme: *Alarm erstellen* → Bedingung „XAG Trend Consensus“ → „XAG Alle Signale“ (oder „Any alert() function call“ für JSON-Nachrichten an einen Bot).
@@ -50,6 +50,18 @@ Gold (PAXG) war **in jedem einzelnen Jahr** positiv: 2022 +15 %, 2023 +9 %, 2024
 - Trendfolge hat **Durststrecken**: In Seitwärtsphasen (z. B. August–September 2026) folgen mehrere kleine Verluste hintereinander. Wer dann aussteigt, verpasst den nächsten großen Trend.
 - **Hebel vorsichtig einsetzen.** Mit 1 % Risiko pro Trade und dem 3,5-ATR-Stop berechnet das Dashboard die Positionsgröße. Ein Hebel über 3× ist bei Silber gefährlich.
 - Der TradingView-Strategietester berücksichtigt **kein Funding** und füllt bei der nächsten Kerzeneröffnung. Kleine Abweichungen zu diesen Zahlen sind normal.
+
+## Warum es keine eigenständige 15-Minuten-Strategie gibt
+
+Ich habe auf 15m gezielt gesucht (Silber 2026, Gegenprobe Gold) und alles verworfen:
+
+| Ansatz | Ergebnis nach Gebühren |
+|---|---|
+| 15m-Einstiege in Richtung des 4h-Trends (RSI, Donchian, Supertrend, EMA; 30 Varianten) | alle Profit-Faktoren unter 1,0 |
+| Ausbrüche aus der Eröffnungsspanne (US-, Europa- und Asien-Session) | Profit-Faktor 0,3–0,8, also Verlust |
+| 4h-Signal, aber Einstieg erst bei einem 15m-Rücksetzer | schlechter als sofort einzusteigen |
+
+Vor Kosten gibt es auf 15m nur eine winzige Kante (Profit-Faktor ca. 1,1). Die Gebühr von 0,14 % pro Trade entspricht etwa der Hälfte einer typischen 15m-Kerze bei Silber und frisst die Kante komplett auf. Gewinn entsteht erst, wenn man Trends über Tage und Wochen hält. Deshalb nutzt der Indikator auf dem 15m-Chart die 4h-Signale. Getestet: Auf dem 15m-Chart entstehen dieselben 18 Silber-Trades, Profit-Faktor 5,0 und +98 %.
 
 ## Backtest selbst ausführen
 
