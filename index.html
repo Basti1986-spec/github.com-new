@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WC-Finder Deutschland</title>
+<meta name="description" content="Karte der öffentlichen Toiletten in Deutschland: kostenlos, barrierefrei, mit Wickeltisch oder rund um die Uhr geöffnet.">
+<meta name="theme-color" content="#0a4da3">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/MarkerCluster.css">
+<style>
+:root{color-scheme:light dark;--blue:#0a4da3;--sun:#ffc92e;--bg:light-dark(#fff,#0c1420);--ink:light-dark(#0d1b2e,#eef3fa);--mute:light-dark(#526074,#a5b3c6);--line:light-dark(#d9e0ea,#26344a);--link:light-dark(#0a4da3,#8dbbff)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template:auto minmax(0,1fr) minmax(0,44%)/minmax(0,1fr);background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+header{background:var(--blue);color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 12px;display:grid;gap:10px}
+h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.01em}
+form{display:flex;gap:8px}
+input{flex:1;min-height:44px;font-size:16px;border:0;border-radius:8px;padding:0 12px;background:#fff;color:#0d1b2e}
+header button{min-height:44px;border:0;border-radius:8px;padding:0 14px;font-weight:700;background:#083b7e;color:#fff}
+#gps{background:var(--sun);color:#1b1500}
+#filters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
+#filters button{flex:none;border-radius:99px;font-weight:600;font-size:15px}
+#filters [aria-pressed=true]{background:#fff;color:var(--blue)}
+#map{z-index:0;background:#dfe6ee}
+main{overflow-y:auto;padding:0 16px calc(16px + env(safe-area-inset-bottom,0px))}
+#status{position:sticky;top:0;background:var(--bg);margin:0;padding:12px 0 8px;font-weight:700}
+#retry{min-height:44px;border:0;border-radius:8px;padding:0 16px;background:var(--blue);color:#fff;font-weight:700}
+ul{list-style:none;margin:0;padding:0}
+li{border-top:1px solid var(--line)}
+li button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;border:0;background:none;padding:12px 0;min-height:44px}
+li b{overflow-wrap:anywhere}
+li span{color:var(--link);font-weight:700;white-space:nowrap}
+li small{grid-column:1/-1;color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.pin{display:grid;place-items:center;background:var(--blue);color:#fff;border:2px solid #fff;border-radius:50%;font:800 11px/1 system-ui,sans-serif;box-shadow:0 1px 4px #0006}
+.pin.free{background:#fff;color:var(--blue);border-color:var(--blue)}
+.group{background:var(--sun);color:#1b1500;font-size:14px}
+.me{background:#e0342b;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #e0342b}
+.leaflet-popup-content{font:15px/1.45 system-ui,sans-serif;color:#0d1b2e}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#fff}
+.leaflet-popup-content b{font-size:17px}
+.leaflet-popup-content a{display:block;margin-top:10px;padding:11px;text-align:center;border-radius:8px;background:var(--blue);color:#fff;font-weight:700;text-decoration:none}
+@media(min-width:760px){body{grid-template:auto minmax(0,1fr)/360px minmax(0,1fr)}#map{grid-area:1/2/3/3}main{grid-area:2/1}#filters{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>WC-Finder Deutschland</h1>
+  <form id="search"><input id="q" type="search" placeholder="Ort oder Adresse" aria-label="Ort oder Adresse" autocomplete="off" required><button>Suchen</button><button type="button" id="gps">In der Nähe</button></form>
+  <div id="filters" role="group" aria-label="Filter">
+    <button data-f="free" aria-pressed="false">Kostenlos</button><button data-f="wheel" aria-pressed="false">Rollstuhlgerecht</button><button data-f="baby" aria-pressed="false">Wickeltisch</button><button data-f="always" aria-pressed="false">24 Stunden</button>
+  </div>
+</header>
+<div id="map" aria-label="Karte"></div>
+<main><p id="status" role="status">Karte wird geladen …</p><button id="retry" hidden>Nochmal versuchen</button><ul id="list"></ul></main>
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet.markercluster.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id), MIN_ZOOM=11, MAX_ROWS=60;
+const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const FILTERS={free:t=>t.fee==='no', wheel:t=>t.wheelchair==='yes'||t['toilets:wheelchair']==='yes', baby:t=>t.changing_table==='yes', always:t=>t.opening_hours==='24/7'};
+const places=new Map(), loaded=[], active=new Set();
+let me=null, meMarker=null, job=null, timer=0;
+
+const saved=(()=>{try{return JSON.parse(localStorage.wcView)}catch{return null}})();
+const map=L.map('map',{minZoom:5,maxBounds:[[45.5,2],[56.5,19]]});
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende'}).addTo(map);
+const icon=(cls,text,size)=>L.divIcon({className:cls,html:text,iconSize:[size,size]});
+const cluster=L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:48,disableClusteringAtZoom:17,iconCreateFunction:c=>icon('pin group',c.getChildCount(),40)}).addTo(map);
+
+const DE={Tu:'Di',We:'Mi',Th:'Do',Su:'So',PH:'Feiertag',off:'geschlossen'};
+const hours=s=>s.replace(/\b(Tu|We|Th|Su|PH|off)\b/g,d=>DE[d]);
+function facts(t){
+  const w=t.wheelchair||t['toilets:wheelchair'];
+  return [
+    t.fee==='no'?'Kostenlos':t.charge?'Kostet '+t.charge:t.fee&&t.fee!=='unknown'?'Kostenpflichtig':'Preis unbekannt',
+    t.access==='customers'&&'Nur für Gäste',
+    w==='yes'?'Rollstuhlgerecht':w==='limited'?'Bedingt rollstuhlgerecht':w==='no'&&'Nicht rollstuhlgerecht',
+    t.changing_table==='yes'&&'Wickeltisch',
+    t.opening_hours?(t.opening_hours==='24/7'?'Rund um die Uhr offen':'Geöffnet: '+hours(t.opening_hours)):'Öffnungszeiten unbekannt'
+  ].filter(Boolean);
+}
+const nameOf=t=>t.name||t.operator||'Öffentliche Toilette';
+const dist=m=>m<1000?Math.round(m/10)*10+' m':(m/1000).toLocaleString('de-DE',{maximumFractionDigits:1})+' km';
+
+// Texte aus OSM kommen von Fremden: nur per textContent einsetzen.
+function el(tag,text,props){const e=document.createElement(tag);e.textContent=text;return Object.assign(e,props)}
+function popup(p){
+  const box=el('div','');
+  box.append(el('b',nameOf(p.t)),...facts(p.t).map(f=>el('div',f)),
+    el('a','Route starten',{href:`https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${p.pos.lat},${p.pos.lng}`,target:'_blank',rel:'noopener',style:'color:#fff'}));
+  return box;
+}
+
+function add(e){
+  const id=e.type+e.id, c=e.center||e, t=e.tags||{};
+  if(places.has(id)||c.lat==null)return;
+  const p={t,pos:L.latLng(c.lat,c.lon)};
+  p.marker=L.marker(p.pos,{icon:icon(t.fee==='no'?'pin free':'pin','WC',32),title:nameOf(t),alt:nameOf(t)}).bindPopup(()=>popup(p));
+  places.set(id,p);
+}
+const visible=p=>[...active].every(f=>FILTERS[f](p.t));
+
+function drawMarkers(){cluster.clearLayers();cluster.addLayers([...places.values()].filter(visible).map(p=>p.marker))}
+function drawList(){
+  const view=map.getBounds(), from=me&&view.contains(me)?me:map.getCenter();
+  const near=map.getZoom()<MIN_ZOOM?[]:[...places.values()].filter(p=>visible(p)&&view.contains(p.pos)).map(p=>({p,m:from.distanceTo(p.pos)})).sort((a,b)=>a.m-b.m);
+  $('list').replaceChildren(...near.slice(0,MAX_ROWS).map(({p,m})=>{
+    const li=el('li',''), b=el('button','',{onclick:()=>cluster.zoomToShowLayer(p.marker,()=>p.marker.openPopup())});
+    b.append(el('b',nameOf(p.t)),el('span',dist(m)),el('small',facts(p.t).join(' · ')));
+    li.append(b);return li;
+  }));
+  return near.length;
+}
+function say(text,retry=false){$('status').textContent=text;$('retry').hidden=!retry}
+function summary(){
+  const n=drawList();
+  if(map.getZoom()<MIN_ZOOM)return say('Such einen Ort oder zoom näher heran, dann erscheinen die Toiletten.');
+  say(n?`${n} ${n===1?'Toilette':'Toiletten'} im Kartenausschnitt${n>MAX_ROWS?`, die ${MAX_ROWS} nächsten:`:''}`:active.size?'Keine Toilette mit diesen Angaben im Ausschnitt.':'Hier ist keine Toilette eingetragen.');
+}
+
+async function load(){
+  job?.abort();
+  summary();
+  const view=map.getBounds();
+  if(map.getZoom()<MIN_ZOOM||loaded.some(b=>b.contains(view)))return;
+  const my=job=new AbortController(), box=view.pad(.3);
+  const bbox=[box.getSouth(),box.getWest(),box.getNorth(),box.getEast()].map(n=>n.toFixed(5)).join();
+  const body=new URLSearchParams({data:`[out:json][timeout:25];nwr[amenity=toilets][access!~"^(private|no)$"](${bbox});out center tags;`});
+  say('Toiletten werden geladen …');
+  for(const url of SERVERS){
+    try{
+      const r=await fetch(url,{method:'POST',body,signal:AbortSignal.any([my.signal,AbortSignal.timeout(30000)])});
+      if(!r.ok)throw new Error(r.status);
+      const data=await r.json();
+      if(my.signal.aborted)return;
+      if(data.remark)throw new Error(data.remark); // Overpass meldet Abbrüche mit Status 200
+      data.elements.forEach(add);
+      loaded.push(box);drawMarkers();return summary();
+    }catch{if(my.signal.aborted)return}
+  }
+  say('Der Kartendienst antwortet gerade nicht.',true);
+}
+
+map.on('moveend',()=>{
+  const c=map.getCenter();
+  try{localStorage.wcView=JSON.stringify([c.lat,c.lng,map.getZoom()])}catch{}
+  clearTimeout(timer);timer=setTimeout(load,500);
+});
+$('retry').onclick=load;
+$('filters').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const on=!active.has(b.dataset.f);active[on?'add':'delete'](b.dataset.f);
+  b.setAttribute('aria-pressed',on);drawMarkers();
+  if($('retry').hidden&&!$('status').textContent.includes('geladen'))summary();else drawList();
+};
+$('search').onsubmit=async e=>{
+  e.preventDefault();say('Ort wird gesucht …');
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams({q:$('q').value,format:'json',limit:1,countrycodes:'de','accept-language':'de'}));
+    if(!r.ok)throw new Error(r.status);
+    const [hit]=await r.json();
+    if(!hit)return say('Diesen Ort habe ich in Deutschland nicht gefunden.');
+    $('q').blur();map.setView([+hit.lat,+hit.lon],14);
+  }catch{say('Die Ortssuche antwortet gerade nicht. Versuch es gleich nochmal.')}
+};
+$('gps').onclick=()=>{
+  if(!navigator.geolocation)return say('Dein Browser kann den Standort nicht bestimmen.');
+  say('Standort wird bestimmt …');
+  navigator.geolocation.getCurrentPosition(({coords:c})=>{
+    me=L.latLng(c.latitude,c.longitude);meMarker?.remove();
+    meMarker=L.marker(me,{icon:icon('me','',18),title:'Dein Standort',alt:'Dein Standort',interactive:false}).addTo(map);
+    map.setView(me,15);
+  },err=>say(err.code===1?'Standort ist blockiert. Erlaube ihn im Browser oder such einen Ort.':'Standort nicht gefunden. Such stattdessen einen Ort.'),{enableHighAccuracy:true,timeout:12000,maximumAge:60000});
+};
+if(Array.isArray(saved)&&saved.every(Number.isFinite))map.setView(saved.slice(0,2),saved[2]);else map.setView([51.2,10.4],6);
+}
+</script>
+</body>
+</html>
