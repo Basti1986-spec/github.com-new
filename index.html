@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prop-Pilot</title>
+<meta name="claude:search" content="Tägliches Cockpit für eine Prop-Trading-Challenge. Sagt oben, was heute zu tun ist, zeigt den Abstand zur Drawdown-Grenze und zum Ziel, prüft Signale auf Tageskerzen, rechnet Positionsgrößen mit Regelprüfung, führt ein Trade-Journal und spielt die Bestehens-Chance an echten Kursen durch. Stahlgraues Instrumentenbrett mit Rot als Warnfarbe.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pan:light-dark(#fff,#22272b);--ink:light-dark(#0d0f11,#f1f3f4);--dim:light-dark(#4b545b,#a9b2b9);--line:light-dark(#b4bdc4,#3a4248);--feld:light-dark(#eef1f3,#191d20);--rot:#e8251a;--rt:light-dark(#b8170e,#ff7d74);--inv:light-dark(#0d0f11,#f1f3f4);--invt:light-dark(#fff,#0d0f11)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.z{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;line-height:1.08;margin:0}
+h1{font-size:clamp(34px,7vw,64px);letter-spacing:-.02em;text-wrap:balance}h2{font-size:28px}h3{font-size:18px}
+.z,td.r{font-variant-numeric:tabular-nums}p{margin:0}.dim{color:var(--dim)}.kl{font-size:14px}.rt{color:var(--rt)}
+.w{max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
+header.w{padding-top:16px;padding-bottom:32px}
+.kopf{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;margin-bottom:26px;font-size:14px}
+.kopf b{font:700 18px "Inter Tight",sans-serif}
+.held{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px 40px;align-items:end}
+.held.alarm h1{background:var(--rot);color:#fff;padding:14px 18px}
+#grund{font-size:18px;margin-top:14px;max-width:56ch}
+#todo{list-style:none;margin:0;padding:0;background:var(--pan)}
+#todo li{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}#todo li:last-child{border:0}
+.skala{margin-top:32px;background:var(--inv);color:var(--invt);padding:20px clamp(14px,3vw,28px) 18px}
+.bahn{position:relative;height:34px;margin:46px 0 40px;background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 2.5%) bottom/100% 10px no-repeat;border-bottom:2px solid}
+.bahn .tot{position:absolute;left:0;top:0;bottom:0;background:var(--rot)}
+.bahn .nadel{position:absolute;top:-8px;bottom:-8px;width:4px;margin-left:-2px;background:currentColor;transition:left .5s}
+.bahn span{position:absolute;white-space:nowrap;font-size:13px}.bahn .ob{bottom:calc(100% + 12px);font:700 20px "Inter Tight",sans-serif}.bahn .un{top:calc(100% + 8px)}
+.werte{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px 24px}.werte .z{font-size:26px}.werte p{font-size:14px;opacity:.8}
+section{border-top:2px solid var(--ink);padding:28px 0 40px}section>p.dim{margin:6px 0 18px;max-width:70ch}
+.pan{background:var(--pan);padding:16px}
+.markt{display:grid;grid-template-columns:120px minmax(0,1fr) 190px 124px;gap:8px 20px;align-items:center;background:var(--pan);padding:12px 16px;margin-bottom:4px}
+.markt svg{display:block;width:100%;height:64px}.markt .z{font-size:20px}
+.markt.an{outline:3px solid var(--rot)}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;border-radius:0}
+button.v{background:var(--inv);color:var(--invt)}button:disabled{opacity:.4;cursor:not-allowed}
+:is(button,input,select,a,summary,textarea):focus-visible{outline:3px solid var(--rot);outline-offset:2px}
+.zwei{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form .g{grid-column:1/-1}
+label{display:grid;gap:4px;font-size:14px;color:var(--dim)}
+input,select,textarea{font:16px Inter,sans-serif;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--feld);color:var(--ink);border-radius:0}
+.seg{display:flex}.seg button{flex:1;border-color:var(--line);color:var(--dim);padding:0 8px}.seg button[aria-pressed=true]{background:var(--inv);color:var(--invt);border-color:var(--inv)}
+.erg{display:flex;flex-direction:column;gap:12px}.erg .z{font-size:clamp(40px,8vw,60px)}
+dl{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:0}dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.meld{padding:10px 12px;font-weight:600;border:2px solid var(--ink)}.meld.stop{background:var(--rot);border-color:var(--rot);color:#fff}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--pan)}th{text-align:left;font-size:14px;color:var(--dim);font-weight:600}th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}.r{text-align:right}
+.offen{background:var(--pan);padding:14px 16px;margin-bottom:4px;display:grid;gap:10px}.offen .o{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.offen .o label{flex:1 1 120px}
+.balken{display:grid;grid-template-columns:4.2em minmax(0,1fr) 8.6em;gap:4px 12px;align-items:center;padding:3px 0;font-size:15px}.balken i{display:block;height:22px;background:var(--dim);border-radius:0 4px 4px 0}.balken.ich{font-weight:600}.balken.ich i{background:var(--ink)}
+input[type=range]{padding:0;accent-color:var(--rot);background:transparent;border:0}
+#undo{position:fixed;left:16px;right:16px;bottom:16px;max-width:460px;margin:auto;background:var(--inv);color:var(--invt);padding:8px 8px 8px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:5}#undo[hidden]{display:none}#undo button{flex:none;border-color:currentColor;color:inherit}#undo button[hidden]{display:none}
+summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}a{color:inherit;text-underline-offset:3px}
+.zeile{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}footer{padding-bottom:90px;font-size:14px}
+@media(max-width:800px){.held,.zwei{grid-template-columns:minmax(0,1fr)}.markt{grid-template-columns:minmax(0,1fr) auto}.markt svg{grid-column:1;grid-row:2}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 12px;text-align:right}.stack td::before{content:attr(data-l);color:var(--dim)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header class="w">
+ <div class="kopf"><b>Prop-Pilot</b><span id="stand" class="dim" role="status">Kurse werden geladen …</span></div>
+ <div class="held" id="held"><div><h1 id="urteil">Einen Moment</h1><p id="grund"></p></div><ul id="todo"></ul></div>
+ <div class="skala" id="skala"></div>
+</header>
+<main class="w">
+<section id="maerkte"><h2>Signale</h2><p class="dim">Kauf nur, wenn eine Tageskerze über dem höchsten Kurs der letzten 55 Tage schließt. Die gestrichelte Linie ist dieser Auslöser. Neue Kerze täglich um 1 Uhr (Sommer 2 Uhr) deutscher Zeit.</p><div id="mliste"></div></section>
+
+<section id="ticket"><h2>Trade prüfen</h2><p class="dim">Rechnet die Größe so, dass du am Stop samt Kosten unter deiner Grenze bleibst.</p>
+<div class="zwei"><form class="form" id="tf" autocomplete="off">
+ <label>Markt<select id="t-m"></select></label>
+ <label>Richtung<span class="seg"><button type="button" id="t-l" aria-pressed="true">Long</button><button type="button" id="t-s" aria-pressed="false">Short</button></span></label>
+ <label>Einstieg<input id="t-ein" inputmode="decimal"></label><label>Stop<input id="t-stop" inputmode="decimal"></label>
+ <label>Risiko in %<input id="t-risk" inputmode="decimal"></label><label>Einheiten (leer = berechnen)<input id="t-u" inputmode="decimal"></label>
+ <label>$ pro Punkt je Einheit<input id="t-ppp" inputmode="decimal"></label><label>Kosten je Seite in %<input id="t-k" inputmode="decimal"></label>
+ <label class="g">Warum dieser Trade?<span class="seg"><button type="button" id="t-plan" aria-pressed="false">Signal nach Plan</button><button type="button" id="t-bauch" aria-pressed="false">Eigene Idee</button></span></label>
+ <label class="g">Notiz<input id="t-n" maxlength="200" placeholder="z. B. Ausbruch, ruhiger Markt"></label>
+</form><div class="pan erg"><div><div class="z" id="e-u">–</div><span class="dim">Einheiten</span></div><dl id="e-dl"></dl><div id="e-m" role="status"></div><button class="v" id="e-ok" type="button" disabled>Als offenen Trade eintragen</button></div></div></section>
+
+<section id="journal"><h2>Journal</h2><p class="dim" id="j-wo"></p><div id="j-offen"></div><div id="j-stat" class="werte" style="margin:20px 0"></div><div id="j-zu"></div>
+<form id="tagf" class="zeile" style="margin-top:20px"><label>Tag<input type="date" id="tag-d"></label><label>Kontostand am Tagesschluss in $<input id="tag-s" inputmode="decimal"></label><button>Stand übernehmen</button></form><p class="dim kl" style="margin-top:6px">Damit stimmt die Drawdown-Grenze genau mit deiner Plattform überein, auch bei Gebühren und offenen Gewinnen.</p></section>
+
+<section id="chance"><h2 id="c-t">Chance zu bestehen</h2><p class="dim">Dein aktueller Kontostand, durchgespielt mit den Signalen oben an echten Kursen seit 2019. Alle 5 Tage startet ein neuer Versuch.</p>
+<div class="zwei"><div class="pan"><h3 style="margin-bottom:10px">Bestanden je nach Risiko pro Trade</h3><div id="c-b"></div></div><div class="erg"><div><div class="z" id="c-z"></div><p id="c-p"></p></div>
+<label>Stop-Nachlauf<span class="seg"><button type="button" id="c-2">2 × ATR</button><button type="button" id="c-3">3 × ATR</button></span></label>
+<p class="kl dim">Vorsicht bei der Zahl: Die Versuche überlappen sich stark und enthalten vor allem Krypto-Bullenmärkte. Zufällige Einstiege mit gleichem Stop (2 × ATR, 0,75 % Risiko, frisches Konto) schafften im Mittel 50 bis 58 %. Kleine Änderungen am Risiko können das Ergebnis stark verschieben, weil einzelne Schwächephasen entscheiden. Auch 100 % heißt nur: In diesem Rückblick ging es gut.</p></div></div></section>
+
+<section id="einst"><h2>Regeln und Sicherung</h2><p class="dim">Voreingestellt: 8 % Ziel, 6 % nachlaufender Drawdown zum Tagesschluss, 1 % Verlust pro Position, 3. Verstoß beendet das Konto. Die Tagesbremse ist deine eigene Regel.</p>
+<form class="form" id="cf" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></form>
+<details style="margin-top:16px"><summary>Daten sichern oder auf ein anderes Gerät übertragen</summary><textarea id="io" rows="5" aria-label="Sicherung als Text"></textarea><div class="zeile" style="margin-top:8px"><button type="button" id="io-ex">Sicherung kopieren</button><button type="button" id="io-im">Text einlesen</button><span id="io-m" role="status"></span></div></details></section>
+</main>
+<footer class="w dim">Rechenhilfe, keine Anlageberatung. Es werden keine Orders gesendet. Gold läuft über PAXG, einen goldgedeckten Token. Trage im Ticket immer die Kurse deiner Plattform ein.</footer>
+<div id="undo" hidden role="status"><span id="undo-t"></span><button type="button" id="undo-b">Rückgängig</button></div>
+<script src="engine.js"></script><script src="markt.js"></script><script src="app.js"></script>
+</body></html>
